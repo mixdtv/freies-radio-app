@@ -202,7 +202,18 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
                     valueListenable: itemPositionsListener.itemPositions,
                     builder: (context, positions, _) {
                       final top = _topmostPosition(positions, rows.length);
-                      if (top == null) return const SizedBox.shrink();
+                      // Positions arrive a frame after the list mounts; hold
+                      // the bar's height until then so the list doesn't jump
+                      // by it once the date shows.
+                      if (top == null) {
+                        return Visibility(
+                          visible: false,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: _buildPinnedDateHeader(context, DateTime.now()),
+                        );
+                      }
                       // A header row at the top prints its own date already;
                       // then the bar names the day above, so it always tells you
                       // what has scrolled out of view.
@@ -225,6 +236,10 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
                               itemBuilder: (context, index) {
                                 final row = rows[index];
                                 if (row.isHeader) {
+                                  // The first day is named by the pinned bar
+                                  // right above; an inline copy under it would
+                                  // print the same date twice.
+                                  if (index == 0) return const SizedBox.shrink();
                                   return _buildDateHeader(context, row.day);
                                 }
                                 if (row.isNowCard) {
