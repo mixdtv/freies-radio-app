@@ -14,7 +14,7 @@ class HttpApi {
 
   String baseServer;
   late Dio dio;
-  late Function _logout;
+  Function? _logout;
 
   HttpApi({
     required this.baseServer,
@@ -157,7 +157,7 @@ class HttpApi {
       }
 
       if(code == 401) {
-        _logout();
+        _logout?.call();
       }
 
       response.code = code;
