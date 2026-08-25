@@ -74,5 +74,7 @@
     "timeline_jump_to_current": "Now playing",
     "timeline_no_current_show": "Nothing on air right now",
     "timeline_next_show": "Next",
+    "timeline_jump_to_now": "Now",
+    "timeline_no_upcoming_show": "No further programmes announced yet",
     "timeline_playing": "PLAYING"
 }

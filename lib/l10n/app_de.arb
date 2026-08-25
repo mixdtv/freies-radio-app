@@ -73,5 +73,7 @@
     "timeline_jump_to_current": "Läuft gerade",
     "timeline_no_current_show": "Gerade keine Sendung im Programm",
     "timeline_next_show": "Als Nächstes",
+    "timeline_jump_to_now": "Jetzt",
+    "timeline_no_upcoming_show": "Bisher keine weiteren Sendungen angekündigt",
     "timeline_playing": "LÄUFT"
 }

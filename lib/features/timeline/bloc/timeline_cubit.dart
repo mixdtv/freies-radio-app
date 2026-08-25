@@ -137,6 +137,17 @@ class TimeLineCubit extends Cubit<TimeLineState> with BlocPresentationMixin<Time
             futureEpg: state.futureEpg.sublist(activeEpgIndex)
         ));
       } else {
+        // The programme has ended and nothing else is on air: forget it, or
+        // the page keeps treating it as running (badge, jump target, label)
+        // until the station is switched. Drop it from the upcoming list too,
+        // so "next" cannot point at something that is already over.
+        if (state.activeEpg.id.isNotEmpty) {
+          emit(state.copyWith(
+            activeEpg: RadioEpg.empty(),
+            progress: 0,
+            futureEpg: state.futureEpg.where((e) => now.isBefore(e.end)).toList(),
+          ));
+        }
         _needUpdateEpgList();
       }
     } else {

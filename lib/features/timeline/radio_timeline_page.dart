@@ -23,16 +23,30 @@ final _log = getLogger('Timeline');
 /// separate entries instead of nested inside a programme, so scroll positions
 /// map 1:1 to what is on screen — the pinned header can be derived exactly
 /// instead of guessed from how far into an entry we have scrolled.
+/// What the timeline treats as "now", from most to least specific. [silence]
+/// is a station with nothing on air and nothing announced: the target is the
+/// card that says so, behind the last programme there was.
+enum _TargetKind { playing, onAir, next, silence, none }
+
+typedef _Target = ({_TargetKind kind, String id});
+
 class _Row {
   _Row.header(this.day)
       : programme = null,
+        next = null,
         isNowCard = false;
-  _Row.nowCard(RadioEpg next, this.day)
-      : programme = next,
+  /// The "nothing on air" card. [anchor] is the programme it is keyed by for
+  /// scrolling — the next one when something is announced, otherwise the last
+  /// one there was — and [next] is what the card can promise, if anything.
+  _Row.nowCard({required RadioEpg anchor, this.next, required this.day})
+      : programme = anchor,
         isNowCard = true;
-  _Row.programme(RadioEpg this.programme, this.day) : isNowCard = false;
+  _Row.programme(RadioEpg this.programme, this.day)
+      : next = null,
+        isNowCard = false;
 
   final RadioEpg? programme;
+  final RadioEpg? next;
   final DateTime day;
   final bool isNowCard;
 
@@ -127,7 +141,10 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
         BlocListener<TimeLineCubit, TimeLineState>(
           listenWhen: (p, c) =>
               p.activeEpg.id != c.activeEpg.id ||
-              (p.futureEpg.isEmpty && c.futureEpg.isNotEmpty),
+              (p.futureEpg.isEmpty && c.futureEpg.isNotEmpty) ||
+              // A schedule that has already run out has no "on air" or "next"
+              // change to wait for; the list itself arriving is the cue.
+              (p.allEpg.isEmpty && c.allEpg.isNotEmpty),
           listener: (context, state) {
             _log.fine('BlocListener triggered, isScrolled: $isScrolled, activeEpg: ${state.activeEpg.id}');
             if(!isScrolled) {
@@ -244,7 +261,7 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
                                 }
                                 if (row.isNowCard) {
                                   return _buildNoCurrentShowCard(
-                                      context, row.programme!);
+                                      context, row.next);
                                 }
                                 return TimelineListItem(
                                   isActive: activeEpg?.id == row.programme!.id,
@@ -335,16 +352,29 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
 
   /// What "now" means for this timeline, most specific first: the archived
   /// programme the player is on (only if it belongs to this station's list),
-  /// otherwise what is on air, otherwise the next programme.
-  String _currentTargetId(TimeLineState state) {
+  /// otherwise what is on air, otherwise the next programme, and when the
+  /// schedule has run out entirely the most recent one — a station whose
+  /// EPG ends this morning should open on this morning, not a week ago.
+  /// The one place this order lives: the scroll target and the button label
+  /// both read it, so they cannot drift apart.
+  _Target _resolveTarget(TimeLineState state) {
     final playing = context.read<PlayerCubit>().state.currentArchiveProgram;
     if (playing != null && state.allEpg.any((e) => e.id == playing.id)) {
-      return playing.id;
+      return (kind: _TargetKind.playing, id: playing.id);
     }
-    if (state.activeEpg.id.isNotEmpty) return state.activeEpg.id;
-    if (state.futureEpg.isNotEmpty) return state.futureEpg.first.id;
-    return '';
+    if (state.activeEpg.id.isNotEmpty) {
+      return (kind: _TargetKind.onAir, id: state.activeEpg.id);
+    }
+    if (state.futureEpg.isNotEmpty) {
+      return (kind: _TargetKind.next, id: state.futureEpg.first.id);
+    }
+    if (state.allEpg.isNotEmpty) {
+      return (kind: _TargetKind.silence, id: state.allEpg.last.id);
+    }
+    return (kind: _TargetKind.none, id: '');
   }
+
+  String _currentTargetId(TimeLineState state) => _resolveTarget(state).id;
 
   /// Scroll back to that programme on demand, animated (the initial positioning
   /// on page load jumps instead, so the list doesn't fly past days of content).
@@ -361,11 +391,15 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
   }
 
   /// Flattens the programme list into rows, inserting a date header per day
-  /// and the "now" card in front of the next programme when nothing is on air.
+  /// and, when nothing is on air, the "now" card where the present falls: in
+  /// front of the next programme, or behind the last one when nothing is
+  /// announced — so a schedule that has run out still says so instead of
+  /// trailing off silently.
   List<_Row> _buildRows(TimeLineState state, List<RadioEpg> allEpg) {
     final rows = <_Row>[];
     final now = DateTime.now();
-    final nextId = state.activeEpg.id.isEmpty && state.futureEpg.isNotEmpty
+    final nothingOnAir = state.activeEpg.id.isEmpty;
+    final nextId = nothingOnAir && state.futureEpg.isNotEmpty
         ? state.futureEpg.first.id
         : null;
     DateTime? day;
@@ -376,13 +410,20 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
           rows.add(_Row.header(now));
           day = now;
         }
-        rows.add(_Row.nowCard(programme, day));
+        rows.add(_Row.nowCard(anchor: programme, next: programme, day: day));
       }
       if (day == null || !_isSameDay(day, programme.start)) {
         rows.add(_Row.header(programme.start));
         day = programme.start;
       }
       rows.add(_Row.programme(programme, day));
+    }
+    if (nothingOnAir && state.futureEpg.isEmpty && allEpg.isNotEmpty) {
+      if (day == null || !_isSameDay(day, now)) {
+        rows.add(_Row.header(now));
+        day = now;
+      }
+      rows.add(_Row.nowCard(anchor: allEpg.last, day: day));
     }
     return rows;
   }
@@ -418,12 +459,21 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
 
   /// Shown in the list where "now" would be when the station has nothing on
   /// air, in the same visual language as a programme, so it reads as part of
-  /// the schedule instead of an error bar bolted above it.
-  Widget _buildNoCurrentShowCard(BuildContext context, RadioEpg next) {
+  /// the schedule instead of an error bar bolted above it. Without a [next]
+  /// it says nothing is announced *yet*: the list is re-polled while nothing
+  /// is on air, so the promise appears on its own once the station makes one.
+  Widget _buildNoCurrentShowCard(BuildContext context, RadioEpg? next) {
     final textTheme = Theme.of(context).textTheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final when = '${DateFormat.MMMEd(locale).format(next.start)}, '
-        '${DateFormat.Hm(locale).format(next.start)}';
+    final l10n = AppLocalizations.of(context);
+    final String detail;
+    if (next != null) {
+      final when = '${DateFormat.MMMEd(locale).format(next.start)}, '
+          '${DateFormat.Hm(locale).format(next.start)}';
+      detail = '${l10n?.timeline_next_show ?? ''}: $when';
+    } else {
+      detail = l10n?.timeline_no_upcoming_show ?? '';
+    }
     final muted = textTheme.bodySmall?.color?.withOpacity(0.6);
 
     return Padding(
@@ -451,7 +501,7 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${AppLocalizations.of(context)?.timeline_next_show ?? ''}: $when',
+                    detail,
                     style: textTheme.bodySmall?.copyWith(color: muted),
                   ),
                 ],
@@ -463,13 +513,20 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
     );
   }
 
-  /// Whether the button points at something that is actually running — either
-  /// the archived programme in the player or the one on air.
-  bool _hasSomethingRunning(BuildContext context) {
-    final state = context.read<TimeLineCubit>().state;
-    final playing = context.read<PlayerCubit>().state.currentArchiveProgram;
-    if (playing != null && state.allEpg.any((e) => e.id == playing.id)) return true;
-    return state.activeEpg.id.isNotEmpty;
+  /// Names what the button scrolls to.
+  String _jumpLabel(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    switch (_resolveTarget(context.read<TimeLineCubit>().state).kind) {
+      case _TargetKind.playing:
+      case _TargetKind.onAir:
+        return l10n?.timeline_jump_to_current ?? '';
+      case _TargetKind.next:
+        return l10n?.timeline_next_show ?? '';
+      case _TargetKind.silence:
+        return l10n?.timeline_jump_to_now ?? '';
+      case _TargetKind.none:
+        return '';
+    }
   }
 
   Widget _buildJumpToCurrentButton(BuildContext context, List<_Row> rows) {
@@ -489,9 +546,7 @@ class _RadioTimeLinePageState extends State<RadioTimeLinePage> {
               const Icon(Icons.my_location, size: 18, color: Colors.white),
               const SizedBox(width: 8),
               Text(
-                _hasSomethingRunning(context)
-                    ? AppLocalizations.of(context)?.timeline_jump_to_current ?? ''
-                    : AppLocalizations.of(context)?.timeline_next_show ?? '',
+                _jumpLabel(context),
                 style: textTheme.bodyMedium?.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
