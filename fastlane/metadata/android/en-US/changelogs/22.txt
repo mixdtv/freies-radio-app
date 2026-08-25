@@ -3,5 +3,5 @@
 • Station list appears instantly on start, even without location access
 • Programme guide: date stays pinned while scrolling, jump back to the current show
 • The show you are listening to is marked
-• A note with the next show when nothing is on right now
+• A note when nothing is on right now – with the next show, or that none is announced yet
 • Minor bug fixes
