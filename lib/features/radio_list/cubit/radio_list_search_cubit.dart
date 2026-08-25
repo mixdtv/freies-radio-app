@@ -1,6 +1,9 @@
 import 'package:bloc/bloc.dart';
 import 'package:dio/dio.dart';
 import 'package:radiozeit/data/api/repository.dart';
+import 'package:radiozeit/data/api/response/city_list_response.dart';
+import 'package:radiozeit/data/api/response/epg_response_response.dart';
+import 'package:radiozeit/data/api/response/radio_list_response.dart';
 import 'package:radiozeit/data/model/radio.dart';
 import 'package:radiozeit/data/model/radio_program.dart';
 import 'package:radiozeit/features/location/model/location_city.dart';
@@ -23,6 +26,11 @@ class RadioListSearchCubit extends Cubit<RadioListSearchState> {
     await super.close();
   }
 
+  /// Each keystroke cancels the requests of the previous one. A cancelled
+  /// request still resolves, as a failure, after the new query has already
+  /// flagged its section as loading — so cancellation must not touch the
+  /// loading flags, or the shimmer dies and stale rows sit there until the
+  /// new answer lands.
   search(String query) {
     if(state.query == query) return;
 
@@ -56,18 +64,46 @@ class RadioListSearchCubit extends Cubit<RadioListSearchState> {
         isRadioNotFound:false
     ));
     loadRadio = CancelToken();
-    var resp = await repo.loadRadioList(query:query,cancel:loadRadio);
+    final RadioListResponse resp;
+    try {
+      resp = await repo.loadRadioList(query:query,cancel:loadRadio);
+    } catch (e) {
+      _failed(isLoadingRadio: false, radios: []);
+      return;
+    }
     if(resp.success) {
       emit(state.copyWith(
           isLoadingRadio: false,
           isRadioNotFound:  resp.radioList.isEmpty,
           radios: resp.radioList
       ));
-    } else {
-      emit(state.copyWith(
-        isLoadingRadio: false,
-      ));
+    } else if (!resp.isCanceled) {
+      _failed(isLoadingRadio: false, radios: []);
     }
+  }
+
+  /// A real failure (offline, server error, an exception the repository let
+  /// through): the previous query's rows must not pass for this query's
+  /// answer, so they go; whether anything matches is unknown, so the section
+  /// stays blank rather than claiming "not found". Skipped once closed, as the
+  /// throw may arrive after the page is gone.
+  void _failed({
+    bool? isLoadingRadio,
+    bool? isLoadingPrograms,
+    bool? isLoadingCity,
+    List<AppRadio>? radios,
+    List<RadioEpg>? programs,
+    List<LocationCity>? cities,
+  }) {
+    if (isClosed) return;
+    emit(state.copyWith(
+      isLoadingRadio: isLoadingRadio,
+      isLoadingPrograms: isLoadingPrograms,
+      isLoadingCity: isLoadingCity,
+      radios: radios,
+      programs: programs,
+      cities: cities,
+    ));
   }
 
 
@@ -82,22 +118,26 @@ class RadioListSearchCubit extends Cubit<RadioListSearchState> {
     ));
     loadPrograms = CancelToken();
     final now = DateTime.now();
-    var resp = await repo.searchEpg(
-      query: query,
-      from: now.subtract(const Duration(days: _lookbackDays)),
-      to: now.add(const Duration(days: _lookbackDays)),
-      cancelToken: loadPrograms,
-    );
+    final EpgResponseResponse resp;
+    try {
+      resp = await repo.searchEpg(
+        query: query,
+        from: now.subtract(const Duration(days: _lookbackDays)),
+        to: now.add(const Duration(days: _lookbackDays)),
+        cancelToken: loadPrograms,
+      );
+    } catch (e) {
+      _failed(isLoadingPrograms: false, programs: []);
+      return;
+    }
     if(resp.success) {
       emit(state.copyWith(
           isLoadingPrograms: false,
           isProgramNotFound: resp.list.isEmpty,
           programs: resp.list,
       ));
-    } else {
-      emit(state.copyWith(
-          isLoadingPrograms: false,
-      ));
+    } else if (!resp.isCanceled) {
+      _failed(isLoadingPrograms: false, programs: []);
     }
   }
 
@@ -107,17 +147,21 @@ class RadioListSearchCubit extends Cubit<RadioListSearchState> {
         isCityNotFound: false,
     ));
     loadCity = CancelToken();
-    var resp = await repo.loadCityList(query:query,cancel:loadCity);
+    final CityListResponse resp;
+    try {
+      resp = await repo.loadCityList(query:query,cancel:loadCity);
+    } catch (e) {
+      _failed(isLoadingCity: false, cities: []);
+      return;
+    }
     if(resp.success) {
       emit(state.copyWith(
           isLoadingCity: false,
           isCityNotFound: resp.cityList.isEmpty,
           cities: resp.cityList
       ));
-    } else {
-      emit(state.copyWith(
-          isLoadingCity: false,
-      ));
+    } else if (!resp.isCanceled) {
+      _failed(isLoadingCity: false, cities: []);
     }
   }
 }
