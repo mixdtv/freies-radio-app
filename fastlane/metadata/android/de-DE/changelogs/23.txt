@@ -1,0 +1,7 @@
+• Suche: Sendungen, Sender und Städte klar getrennt, mit besseren Hinweisen, wenn nichts gefunden wird
+• Verbundsender zeigen, wer gerade auf Sendung ist
+• Senderliste erscheint sofort beim Start, auch ohne Standortfreigabe
+• Programmplaner: Datum bleibt beim Scrollen oben, Sprung zur laufenden Sendung
+• Die Sendung, die du gerade hörst, ist markiert
+• Hinweis, wenn gerade nichts läuft – mit nächster Sendung oder wenn keine angekündigt ist
+• Fehlerbehebungen
