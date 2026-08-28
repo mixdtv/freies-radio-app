@@ -59,9 +59,15 @@ app.*.map.json
 # FVM Version Cache
 .fvm/
 
-# Environment secrets
+# Environment secrets. Matched by shape, not by name: a named variant
+# (.env.review.json, .env.staging.json) carries a real API key exactly as
+# .env.json does, and listing them one by one means the next one is
+# unprotected until someone remembers. The committed example is the only
+# .env file in the repo, and it holds placeholders.
 .env.json
+.env.*.json
 .env.local*
+!.env.example.json
 
 # Android signing keys
 android/app/key.jks
