@@ -23,7 +23,8 @@ WHATS_NEW_FILE ?=
 	android-debug android-release android-bundle android-deploy \
 	ios-debug ios-release ios-deploy ios-deploy-release ios-ipa ios-publish \
 	play-dry-run play-closed-internal play-push play-beta play-production play-info \
-	ios-testflight ios-external ios-external-local ios-production fdroid-release
+	ios-testflight ios-external ios-external-local ios-production \
+	ios-production-local fdroid-release
 
 help:
 	@echo "Usage: make <target> [CONFIG=<config-file>]"
@@ -66,6 +67,7 @@ help:
 	@echo "  ios-external      Submit a build for Beta App Review + give it to the external group"
 	@echo "  ios-external-local  Same, run here with the local .p8 instead of CI"
 	@echo "  ios-production    Prepare (and with SUBMIT=1 submit) an App Store release"
+	@echo "  ios-production-local  Same, run here with the local .p8 instead of CI"
 	@echo "  fdroid-release    Build + sign + publish the F-Droid reproducible APKs"
 	@echo ""
 	@echo "Options:"
@@ -74,14 +76,15 @@ help:
 	@echo "  DEVICE            Target device ID for ios-deploy targets"
 	@echo "  SIM               iOS simulator name or udid for ios-sim (default: $(SIM))"
 	@echo "  AVD               Android AVD name for android-emu (default: first available)"
-	@echo "  BUILD             Build number for ios-external (default: $(BUILD))"
+	@echo "  BUILD             Build number for ios-external / ios-production (default: $(BUILD))"
 	@echo "  GROUP             External beta group for ios-external (default: $(GROUP))"
-	@echo "  DRY               Set to 1 to only report what ios-external would do"
-	@echo "  WHATS_NEW         Release notes for ios-external / play-push (what users see)"
+	@echo "  DRY               Set to 1 to only report what ios-external / ios-production would do"
+	@echo "  WHATS_NEW         Release notes for ios-external / ios-production / play-push"
 	@echo "  WHATS_NEW_FILE    Same, read from a file (use this for multi-line notes)"
 	@echo "  SUBMIT            Set to 1 to really submit ios-production to App Store review"
 	@echo "  RELEASE           ios-production: 'auto' releases right after approval (default: manual)"
 	@echo "  PHASED            ios-production: set to 1 to roll out over 7 days"
+	@echo "  LOCALE            ios-production: locale the notes go to (default: de-DE)"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make android-release"
@@ -279,6 +282,13 @@ ios-external-local:
 # .p8 is only needed for ios-production-local below. WHATS_NEW_FILE is a path
 # in the repo here, because the workflow reads it from its own checkout.
 ios-production:
+	@# The workflow reads the notes from its own checkout of the default branch,
+	@# not from here, so local edits that were never pushed would be silently
+	@# ignored — or worse, an older committed version of the same path ships.
+	@test -z "$(WHATS_NEW_FILE)" || git cat-file -e origin/HEAD:"$(WHATS_NEW_FILE)" 2>/dev/null || \
+		{ echo "notes file not on origin: $(WHATS_NEW_FILE) — commit and push it first"; exit 1; }
+	@test -z "$(WHATS_NEW_FILE)" || git diff --quiet origin/HEAD -- "$(WHATS_NEW_FILE)" || \
+		{ echo "notes file differs from origin: $(WHATS_NEW_FILE) — push it or CI ships the old text"; exit 1; }
 	gh workflow run "iOS App Store release" -f build=$(BUILD) \
 		-f whats_new_file="$(WHATS_NEW_FILE)" -f whats_new="$(WHATS_NEW)" \
 		-f locale="$(if $(LOCALE),$(LOCALE),de-DE)" \
@@ -297,10 +307,22 @@ ios-production-local:
 	@$(PLAY_VENV)/bin/pip install -q pyjwt cryptography
 	@$(PLAY_VENV)/bin/python scripts/asc_release.py \
 		"$(ASC_KEY)" "$(ASC_KEY_ID)" "$(ASC_ISSUER_ID)" "$(BUILD)" \
+		$(if $(LOCALE),--locale "$(LOCALE)",) \
 		--release-type $(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) $(if $(filter 1 yes true,$(PHASED)),--phased,) \
 		$(if $(WHATS_NEW),--whats-new "$(WHATS_NEW)",) $(if $(WHATS_NEW_FILE),--whats-new-file "$(WHATS_NEW_FILE)",) \
 		$(if $(filter 1 yes true,$(SUBMIT)),--submit,) $(if $(DRY),--dry-run,)
 
 # F-Droid — reproducible build + sign + publish to GitHub releases
+# Version name and the three per-ABI codes come from pubspec.yaml rather than
+# the workflow's own defaults: those defaults are a second copy of the version
+# and go stale the moment someone bumps (1.0.3/"211 212 213" outlived the
+# 1.0.4+23 bump and would have tagged v1.0.3 with build 21's codes). The
+# per-ABI codes mirror android/app/build.gradle: base * 10 + armeabi-v7a=1,
+# arm64-v8a=2, x86_64=3.
+FDROID_VERSION_NAME = $(shell sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
+FDROID_VC_BASE = $(shell sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f2)
+FDROID_VERCODES = $(FDROID_VC_BASE)1 $(FDROID_VC_BASE)2 $(FDROID_VC_BASE)3
+
 fdroid-release:
-	gh workflow run "F-Droid reproducible build & release"
+	gh workflow run "F-Droid reproducible build & release" \
+		-f version_name="$(FDROID_VERSION_NAME)" -f vercodes="$(FDROID_VERCODES)"
