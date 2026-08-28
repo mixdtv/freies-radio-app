@@ -103,6 +103,18 @@ make ios-production … RELEASE=auto              # release right after approval
 make ios-production … PHASED=1                  # roll out over 7 days
 ```
 
+This dispatches a workflow, so it needs nothing but `gh`. `WHATS_NEW_FILE` is a
+path **in the repo** — the workflow reads it from its own checkout, so the same
+changelog that goes to Play can be reused:
+
+```bash
+make ios-production BUILD=23 \
+  WHATS_NEW_FILE=fastlane/metadata/android/de-DE/changelogs/23.txt
+```
+
+`make ios-production-local` does the same from here using the local `.p8`,
+for when you want the output in your own terminal.
+
 Preparing and submitting are deliberately separate: without `SUBMIT=1` the
 version is created and stays editable in App Store Connect, so you can check
 metadata and screenshots before Apple sees it. With `SUBMIT=1` the tooling
@@ -149,6 +161,7 @@ Works from any machine, including Linux, and for anyone with repo access:
 | `play-beta`, `play-production`, `play-info` | `gh` |
 | `ios-testflight` | `gh` |
 | `ios-external` | `gh` |
+| `ios-production` | `gh` |
 | `fdroid-release` | `gh` |
 
 **Three targets run locally and need private keys** that deliberately live
@@ -158,7 +171,7 @@ Works from any machine, including Linux, and for anyone with repo access:
 |---|---|
 | `play-push` | `../radiozeit-play-ci-serviceaccount.json` (override with `SA_JSON=`) |
 | `ios-external-local` | `../AuthKey_<KEYID>.p8` (override with `ASC_KEY=`) |
-| `ios-production` | the same `.p8` |
+| `ios-production-local` | the same `.p8` |
 
 Both files are secrets: the Play service-account JSON and the App Store Connect
 API key. Ask a team member, store them in the password manager, and keep them
@@ -176,7 +189,7 @@ install what they need; nothing to set up by hand.
 ```bash
 make play-info                     # Play tracks, releases, testers
 make ios-external-local DRY=1      # TestFlight build + beta review state
-make ios-production DRY=1          # what a store release would do
+make ios-production-local DRY=1    # what a store release would do
 make play-dry-run                  # validate a Play upload (after a bump)
 ```
 
@@ -206,8 +219,6 @@ notes are here so a future cleanup doesn't reintroduce them.
   Raising it means changing `ios/Podfile` (both the `platform` line and the
   `post_install` override), `ios/Runner.xcodeproj/project.pbxproj` (6
   occurrences) and `ios/Flutter/AppFrameworkInfo.plist` together.
-- **`ios-production` has no CI counterpart**, so an App Store release needs the
-  `.p8` locally. Everything else runs from GitHub Actions.
 - **The F-Droid signing key is permanent.** `android/app/key.jks` is pinned by
   `AllowedAPKSigningKeys` in F-Droid's metadata; losing it ends F-Droid updates
   for this app. It belongs in the password manager, not just on one laptop.

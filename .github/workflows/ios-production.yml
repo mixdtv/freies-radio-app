@@ -1,0 +1,99 @@
+name: iOS App Store release
+
+# Creates (or reuses) the App Store version for an already-uploaded build,
+# attaches the build, writes the "What's New" text and optionally hands the
+# whole thing to App Store review. No build, no upload — pure App Store Connect
+# API, so this runs on Linux. Counterpart of "Play Store promote" for a store
+# release rather than a track promotion.
+#
+# The defaults are deliberately inert: dry_run is on and submit is off, so a
+# run with nothing changed only reports. Preparing and submitting stay separate
+# — without submit the version is created and stays editable in App Store
+# Connect, so metadata and screenshots can be checked before Apple sees it.
+#
+# Required repo secrets:
+#   ASC_KEY_ID          - App Store Connect API key ID
+#   ASC_ISSUER_ID       - App Store Connect issuer ID
+#   ASC_KEY_P8_BASE64   - base64 of the AuthKey_XXXX.p8 (Admin-role key)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number (CFBundleVersion), or "latest"'
+        default: "latest"
+      whats_new_file:
+        description: "Path in the repo to read the notes from (wins over whats_new)"
+        default: ""
+      whats_new:
+        description: "Release notes text (leave empty to keep the current ones)"
+        default: ""
+      locale:
+        description: "Locale the notes are written to"
+        default: "de-DE"
+      release_type:
+        description: "MANUAL waits for you to press release; AFTER_APPROVAL ships on approval"
+        type: choice
+        options: [MANUAL, AFTER_APPROVAL]
+        default: MANUAL
+      phased:
+        description: "Roll out over 7 days instead of to everyone at once"
+        type: boolean
+        default: false
+      submit:
+        description: "Hand the version to App Store review (off = prepare only, stays editable)"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Only report what would happen"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Create App Store version and attach build
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          BUILD: ${{ inputs.build }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+          WHATS_NEW_FILE: ${{ inputs.whats_new_file }}
+          LOCALE: ${{ inputs.locale }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PHASED: ${{ inputs.phased }}
+          SUBMIT: ${{ inputs.submit }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          echo "$ASC_KEY_P8_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          test -s "$RUNNER_TEMP/AuthKey.p8" || { echo "::error::ASC_KEY_P8_BASE64 empty/invalid"; exit 1; }
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt cryptography
+          args=()
+          # A notes file is read from the checkout, so the changelog that ships
+          # to Play can be reused verbatim instead of pasted into the dialog.
+          if [ -n "$WHATS_NEW_FILE" ]; then
+            test -f "$WHATS_NEW_FILE" || { echo "::error::notes file not found: $WHATS_NEW_FILE"; exit 1; }
+            args+=(--whats-new-file "$WHATS_NEW_FILE")
+          elif [ -n "$WHATS_NEW" ]; then
+            args+=(--whats-new "$WHATS_NEW")
+          fi
+          args+=(--locale "$LOCALE" --release-type "$RELEASE_TYPE")
+          if [ "$PHASED" = "true" ]; then args+=(--phased); fi
+          if [ "$SUBMIT" = "true" ]; then args+=(--submit); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          "$RUNNER_TEMP/venv/bin/python" scripts/asc_release.py \
+            "$RUNNER_TEMP/AuthKey.p8" "$ASC_KEY_ID" "$ASC_ISSUER_ID" \
+            "$BUILD" "${args[@]+"${args[@]}"}"
+
+      - name: Scrub secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

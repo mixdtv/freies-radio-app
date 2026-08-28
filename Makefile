@@ -274,7 +274,22 @@ ios-external-local:
 # build and hand it to App Store review. SUBMIT=1 actually submits; without it
 # the version is only prepared and stays editable in App Store Connect.
 # RELEASE=manual holds the release until you press the button.
+#
+# Runs in CI off the repo secrets, so it works from any machine with gh — the
+# .p8 is only needed for ios-production-local below. WHATS_NEW_FILE is a path
+# in the repo here, because the workflow reads it from its own checkout.
 ios-production:
+	gh workflow run "iOS App Store release" -f build=$(BUILD) \
+		-f whats_new_file="$(WHATS_NEW_FILE)" -f whats_new="$(WHATS_NEW)" \
+		-f locale="$(if $(LOCALE),$(LOCALE),de-DE)" \
+		-f release_type=$(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) \
+		-f phased=$(if $(filter 1 yes true,$(PHASED)),true,false) \
+		-f submit=$(if $(filter 1 yes true,$(SUBMIT)),true,false) \
+		-f dry_run=$(if $(DRY),true,false)
+
+# Same thing straight from here, using the local .p8 instead of the repo
+# secrets — like play-push and ios-external-local.
+ios-production-local:
 	@test -f "$(ASC_KEY)" || { echo "ASC key not found: $(ASC_KEY) (set ASC_KEY=path)"; exit 1; }
 	@test -z "$(WHATS_NEW_FILE)" || test -f "$(WHATS_NEW_FILE)" || \
 		{ echo "notes file not found: $(WHATS_NEW_FILE)"; exit 1; }
