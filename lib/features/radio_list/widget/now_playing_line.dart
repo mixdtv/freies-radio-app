@@ -2,7 +2,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:radiozeit/data/model/now_playing.dart';
 import 'package:radiozeit/data/model/radio.dart';
-import 'package:radiozeit/features/radio_list/widget/member_strip.dart';
 import 'package:radiozeit/l10n/app_localizations.dart';
 import 'package:radiozeit/utils/extensions.dart';
 
@@ -13,11 +12,12 @@ import 'package:radiozeit/utils/extensions.dart';
 /// on it now — this is what you would hear on pressing play.
 ///
 /// Shown once the EPG has answered, and not at all before — the row carries no
-/// such line until then. [MemberStrip] used to fill that space, but logos
-/// giving way to a line of text mid-load reads as a glitch; the strip is still
-/// built and tested, it is simply not placed in the row.
+/// such line until then. A strip of member logos used to fill that space, but
+/// logos giving way to a line of text mid-load reads as a glitch, so the row
+/// stays empty until there is something true to say.
 class NowPlayingLine extends StatelessWidget {
   static const double _logoHeight = 20;
+  static const double _logoRadius = 3;
   static const double _dot = 7;
 
   final NowPlaying nowPlaying;
@@ -87,11 +87,10 @@ class NowPlayingLine extends StatelessWidget {
   }
 
   Widget _logo(RadioMember member) {
-    // Same seating as the member strip: the plate is sized to the artwork, so
-    // a full-bleed tile shows no rim and a transparent mark still gets its
-    // backing. See MemberLogoStyle.
+    // The plate is sized to the artwork, so a full-bleed tile shows no rim and
+    // a transparent mark still gets its backing.
     return ClipRRect(
-      borderRadius: BorderRadius.circular(MemberLogoStyle.radius),
+      borderRadius: BorderRadius.circular(_logoRadius),
       child: ColoredBox(
         color: CustomColor.parseCss(member.logoBgColor) ?? Colors.white,
         child: CachedNetworkImage(

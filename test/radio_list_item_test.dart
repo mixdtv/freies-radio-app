@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:radiozeit/data/model/now_playing.dart';
 import 'package:radiozeit/data/model/radio.dart';
 import 'package:radiozeit/features/radio_list/radio_list_item.dart';
-import 'package:radiozeit/features/radio_list/widget/member_strip.dart';
 import 'package:radiozeit/features/radio_list/widget/now_playing_line.dart';
 import 'package:radiozeit/l10n/app_localizations.dart';
 
@@ -107,8 +106,9 @@ void main() {
         {'prefix': 'piradio', 'name': 'Pi Radio', 'imgUrl': 'https://x.test/p.png'},
       ])));
 
-      expect(find.byType(MemberStrip), findsNothing);
+      expect(find.byType(NowPlayingLine), findsNothing);
       expect(find.text('frrapó'), findsNothing);
+      expect(find.text('Pi Radio'), findsNothing);
     });
 
     // "Radio Ginseng" arrived as "Radio Gins…" on a 360dp phone, cut short so

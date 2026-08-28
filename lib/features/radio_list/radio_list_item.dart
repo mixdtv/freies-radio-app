@@ -71,12 +71,12 @@ class RadioListItem extends StatelessWidget {
                   Text(radio.name,style: textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w700)),
                   // Omitted entirely when a station has no genres: an empty
                   // Text still claims a line, which would leave a gap between
-                  // the name and the member logos.
+                  // the name and whatever follows it.
                   if (genreLine.isNotEmpty)
                     Text(genreLine,style: textTheme.bodySmall,),
                   // Who is on the stream right now, and nothing when the EPG
-                  // has not answered. The member strip used to fill that gap,
-                  // but a row that swaps a logo strip for a line of text as
+                  // has not answered. A strip of member logos used to fill
+                  // that gap, but a row that swaps logos for a line of text as
                   // the EPG lands reads as a glitch — better to stay empty
                   // until there is something true to say.
                   if (nowPlaying != null)
