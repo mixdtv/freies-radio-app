@@ -78,10 +78,10 @@ help:
 	@echo "  AVD               Android AVD name for android-emu (default: first available)"
 	@echo "  BUILD             Build number for ios-external / ios-production (default: $(BUILD))"
 	@echo "  GROUP             External beta group for ios-external (default: $(GROUP))"
-	@echo "  DRY               Set to 1 to only report what ios-external / ios-production would do"
+	@echo "  DRY               1/yes/true to only report what ios-external / ios-production would do"
 	@echo "  WHATS_NEW         Release notes for ios-external / ios-production / play-push"
 	@echo "  WHATS_NEW_FILE    Same, read from a file (use this for multi-line notes)"
-	@echo "  SUBMIT            Set to 1 to really submit ios-production to App Store review"
+	@echo "  SUBMIT            1/yes/true to really submit ios-production to App Store review"
 	@echo "  RELEASE           ios-production: 'auto' releases right after approval (default: manual)"
 	@echo "  PHASED            ios-production: set to 1 to roll out over 7 days"
 	@echo "  LOCALE            ios-production: locale the notes go to (default: de-DE)"
@@ -260,7 +260,7 @@ ios-external:
 	  notes=$$(cat "$(WHATS_NEW_FILE)"); \
 	fi; \
 	gh workflow run "iOS TestFlight external" -f build=$(BUILD) -f group="$(GROUP)" \
-		-f whats_new="$$notes" -f dry_run=$(if $(DRY),true,false)
+		-f whats_new="$$notes" -f dry_run=$(if $(filter 1 yes true,$(DRY)),true,false)
 
 # Same thing straight from here, using the local .p8 instead of the repo secrets
 # — like play-push. DRY=1 only reports what would happen.
@@ -271,7 +271,7 @@ ios-external-local:
 	@$(PLAY_VENV)/bin/python scripts/asc_distribute.py \
 		"$(ASC_KEY)" "$(ASC_KEY_ID)" "$(ASC_ISSUER_ID)" "$(BUILD)" "$(GROUP)" \
 		$(if $(WHATS_NEW),--whats-new "$(WHATS_NEW)",) $(if $(WHATS_NEW_FILE),--whats-new-file "$(WHATS_NEW_FILE)",) \
-		$(if $(DRY),--dry-run,)
+		$(if $(filter 1 yes true,$(DRY)),--dry-run,)
 
 # Apple — App Store release: create/attach the store version for an uploaded
 # build and hand it to App Store review. SUBMIT=1 actually submits; without it
@@ -295,7 +295,7 @@ ios-production:
 		-f release_type=$(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) \
 		-f phased=$(if $(filter 1 yes true,$(PHASED)),true,false) \
 		-f submit=$(if $(filter 1 yes true,$(SUBMIT)),true,false) \
-		-f dry_run=$(if $(DRY),true,false)
+		-f dry_run=$(if $(filter 1 yes true,$(DRY)),true,false)
 
 # Same thing straight from here, using the local .p8 instead of the repo
 # secrets — like play-push and ios-external-local.
@@ -310,7 +310,7 @@ ios-production-local:
 		$(if $(LOCALE),--locale "$(LOCALE)",) \
 		--release-type $(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) $(if $(filter 1 yes true,$(PHASED)),--phased,) \
 		$(if $(WHATS_NEW),--whats-new "$(WHATS_NEW)",) $(if $(WHATS_NEW_FILE),--whats-new-file "$(WHATS_NEW_FILE)",) \
-		$(if $(filter 1 yes true,$(SUBMIT)),--submit,) $(if $(DRY),--dry-run,)
+		$(if $(filter 1 yes true,$(SUBMIT)),--submit,) $(if $(filter 1 yes true,$(DRY)),--dry-run,)
 
 # F-Droid — reproducible build + sign + publish to GitHub releases
 # Version name and the three per-ABI codes come from pubspec.yaml rather than
