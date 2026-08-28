@@ -20,14 +20,14 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "App version name (release tag will be v<this>)"
-        default: "1.0.3"
+        description: "App version name (release tag will be v<this>), e.g. 1.0.4"
+        required: true
       metadata_branch:
         description: "Branch on radiozeit/fdroiddata holding the metadata"
         default: "add-freies-radio"
       vercodes:
-        description: "Space-separated per-ABI version codes to build"
-        default: "211 212 213"
+        description: "Space-separated per-ABI version codes, e.g. 231 232 233"
+        required: true
       draft:
         description: "Create the GitHub release as a draft"
         type: boolean

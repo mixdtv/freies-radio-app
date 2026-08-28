@@ -18,6 +18,27 @@ WHATS_NEW ?=
 # Multi-line release notes: point at a file instead (make cannot pass newlines).
 WHATS_NEW_FILE ?=
 
+# The branch a dispatched workflow checks out. Resolved rather than assumed:
+# refs/remotes/origin/HEAD only exists when the clone was made without -b, so
+# --single-branch clones and CI checkouts have no such symref.
+ORIGIN_REF := $(shell git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+
+# Abort unless $1 is on $(ORIGIN_REF) with exactly the content it has here. A
+# workflow reads files from its own checkout, so anything only edited locally
+# is invisible to it — and the older pushed copy of the same path ships in its
+# place. Compares blob hashes rather than `git diff`, which reports a difference
+# for a merely stat-dirty index and cannot say which side is newer.
+define require_pushed
+	test -z "$(1)" || { \
+	  git fetch -q origin 2>/dev/null || true; \
+	  remote=$$(git rev-parse "$(ORIGIN_REF):$(1)" 2>/dev/null) || \
+	    { echo "$(2) not on $(ORIGIN_REF): $(1) — commit and push it first"; exit 1; }; \
+	  test -f "$(1)" || { echo "$(2) missing here: $(1)"; exit 1; }; \
+	  test "$$remote" = "$$(git hash-object "$(1)")" || \
+	    { echo "$(2) differs from $(ORIGIN_REF): $(1) — CI reads the pushed copy, not this one"; exit 1; }; \
+	}
+endef
+
 .PHONY: help clean get devices select-device bump bump-patch \
 	emulators ios-sim android-emu \
 	android-debug android-release android-bundle android-deploy \
@@ -78,7 +99,7 @@ help:
 	@echo "  AVD               Android AVD name for android-emu (default: first available)"
 	@echo "  BUILD             Build number for ios-external / ios-production (default: $(BUILD))"
 	@echo "  GROUP             External beta group for ios-external (default: $(GROUP))"
-	@echo "  DRY               1/yes/true to only report what ios-external / ios-production would do"
+	@echo "  DRY               Set it to only report (0/no/false/off mean a real run)"
 	@echo "  WHATS_NEW         Release notes for ios-external / ios-production / play-push"
 	@echo "  WHATS_NEW_FILE    Same, read from a file (use this for multi-line notes)"
 	@echo "  SUBMIT            1/yes/true to really submit ios-production to App Store review"
@@ -260,7 +281,7 @@ ios-external:
 	  notes=$$(cat "$(WHATS_NEW_FILE)"); \
 	fi; \
 	gh workflow run "iOS TestFlight external" -f build=$(BUILD) -f group="$(GROUP)" \
-		-f whats_new="$$notes" -f dry_run=$(if $(filter 1 yes true,$(DRY)),true,false)
+		-f whats_new="$$notes" -f dry_run=$(if $(filter-out 0 no false off,$(DRY)),true,false)
 
 # Same thing straight from here, using the local .p8 instead of the repo secrets
 # — like play-push. DRY=1 only reports what would happen.
@@ -271,7 +292,7 @@ ios-external-local:
 	@$(PLAY_VENV)/bin/python scripts/asc_distribute.py \
 		"$(ASC_KEY)" "$(ASC_KEY_ID)" "$(ASC_ISSUER_ID)" "$(BUILD)" "$(GROUP)" \
 		$(if $(WHATS_NEW),--whats-new "$(WHATS_NEW)",) $(if $(WHATS_NEW_FILE),--whats-new-file "$(WHATS_NEW_FILE)",) \
-		$(if $(filter 1 yes true,$(DRY)),--dry-run,)
+		$(if $(filter-out 0 no false off,$(DRY)),--dry-run,)
 
 # Apple — App Store release: create/attach the store version for an uploaded
 # build and hand it to App Store review. SUBMIT=1 actually submits; without it
@@ -285,17 +306,14 @@ ios-production:
 	@# The workflow reads the notes from its own checkout of the default branch,
 	@# not from here, so local edits that were never pushed would be silently
 	@# ignored — or worse, an older committed version of the same path ships.
-	@test -z "$(WHATS_NEW_FILE)" || git cat-file -e origin/HEAD:"$(WHATS_NEW_FILE)" 2>/dev/null || \
-		{ echo "notes file not on origin: $(WHATS_NEW_FILE) — commit and push it first"; exit 1; }
-	@test -z "$(WHATS_NEW_FILE)" || git diff --quiet origin/HEAD -- "$(WHATS_NEW_FILE)" || \
-		{ echo "notes file differs from origin: $(WHATS_NEW_FILE) — push it or CI ships the old text"; exit 1; }
+	@$(call require_pushed,$(WHATS_NEW_FILE),notes file)
 	gh workflow run "iOS App Store release" -f build=$(BUILD) \
 		-f whats_new_file="$(WHATS_NEW_FILE)" -f whats_new="$(WHATS_NEW)" \
 		-f locale="$(if $(LOCALE),$(LOCALE),de-DE)" \
 		-f release_type=$(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) \
 		-f phased=$(if $(filter 1 yes true,$(PHASED)),true,false) \
 		-f submit=$(if $(filter 1 yes true,$(SUBMIT)),true,false) \
-		-f dry_run=$(if $(filter 1 yes true,$(DRY)),true,false)
+		-f dry_run=$(if $(filter-out 0 no false off,$(DRY)),true,false)
 
 # Same thing straight from here, using the local .p8 instead of the repo
 # secrets — like play-push and ios-external-local.
@@ -310,7 +328,7 @@ ios-production-local:
 		$(if $(LOCALE),--locale "$(LOCALE)",) \
 		--release-type $(if $(filter auto,$(RELEASE)),AFTER_APPROVAL,MANUAL) $(if $(filter 1 yes true,$(PHASED)),--phased,) \
 		$(if $(WHATS_NEW),--whats-new "$(WHATS_NEW)",) $(if $(WHATS_NEW_FILE),--whats-new-file "$(WHATS_NEW_FILE)",) \
-		$(if $(filter 1 yes true,$(SUBMIT)),--submit,) $(if $(filter 1 yes true,$(DRY)),--dry-run,)
+		$(if $(filter 1 yes true,$(SUBMIT)),--submit,) $(if $(filter-out 0 no false off,$(DRY)),--dry-run,)
 
 # F-Droid — reproducible build + sign + publish to GitHub releases
 # Version name and the three per-ABI codes come from pubspec.yaml rather than
@@ -319,10 +337,20 @@ ios-production-local:
 # 1.0.4+23 bump and would have tagged v1.0.3 with build 21's codes). The
 # per-ABI codes mirror android/app/build.gradle: base * 10 + armeabi-v7a=1,
 # arm64-v8a=2, x86_64=3.
-FDROID_VERSION_NAME = $(shell sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
-FDROID_VC_BASE = $(shell sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f2)
+# `:=` so the file is read once rather than on every reference. Both parts are
+# matched strictly: an unparseable or missing pubspec must leave these empty so
+# the guard below catches it, rather than yielding "1 2 3" or "1.0.41" and
+# failing deep inside the docker build.
+FDROID_VERSION_NAME := $(shell sed -n 's/^version: *\([0-9][0-9.]*\)+[0-9][0-9]*$$/\1/p' pubspec.yaml)
+FDROID_VC_BASE := $(shell sed -n 's/^version: *[0-9][0-9.]*+\([0-9][0-9]*\)$$/\1/p' pubspec.yaml)
 FDROID_VERCODES = $(FDROID_VC_BASE)1 $(FDROID_VC_BASE)2 $(FDROID_VC_BASE)3
 
 fdroid-release:
+	@test -n "$(FDROID_VERSION_NAME)" -a -n "$(FDROID_VC_BASE)" || \
+		{ echo "cannot read 'version: x.y.z+N' from pubspec.yaml — refusing to dispatch"; exit 1; }
+	@# The workflow builds the tag/commit the fdroiddata metadata pins, off the
+	@# default branch — not this working tree. A bump that is only local would
+	@# dispatch vercodes the pinned metadata has no Build entry for.
+	@$(call require_pushed,pubspec.yaml,pubspec.yaml)
 	gh workflow run "F-Droid reproducible build & release" \
 		-f version_name="$(FDROID_VERSION_NAME)" -f vercodes="$(FDROID_VERCODES)"
