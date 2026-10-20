@@ -76,5 +76,7 @@
     "timeline_next_show": "Next",
     "timeline_jump_to_now": "Now",
     "timeline_no_upcoming_show": "No further programmes announced yet",
-    "timeline_playing": "PLAYING"
+    "timeline_playing": "PLAYING",
+    "radio_list_show_members": "Show member stations",
+    "radio_list_hide_members": "Hide member stations"
 }

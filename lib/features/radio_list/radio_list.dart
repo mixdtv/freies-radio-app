@@ -3,7 +3,9 @@ import 'package:radiozeit/app/widgets/error_load.dart';
 import 'package:radiozeit/app/widgets/shimmer.dart';
 import 'package:radiozeit/data/model/now_playing.dart';
 import 'package:radiozeit/data/model/radio.dart';
+import 'package:radiozeit/data/model/station_groups.dart';
 import 'package:radiozeit/features/radio_list/radio_list_item.dart';
+import 'package:radiozeit/features/radio_list/widget/radio_list_group.dart';
 import 'package:radiozeit/features/radio_list/widget/radio_not_found_info.dart';
 
 class RadioList extends StatelessWidget {
@@ -28,11 +30,16 @@ class RadioList extends StatelessWidget {
   /// list is one section of a longer page that places its own footer.
   final bool showNotFoundInfo;
 
+  /// Show members under their aggregated station instead of as rows of their
+  /// own. For browsing; a search or the favourites keep every station on its
+  /// own row, since there the listener is after that station by name.
+  final bool foldMembers;
+
   const RadioList({super.key,
     required this.list,
     this.error ="",
     required this.isLoading,
-    this.reload, required this.favorites, required this.setFavorite, required this.openRadio, this.shrinkWrap = false, this.physics, this.nowPlaying = const {}, this.placeholderCount = 10, this.showNotFoundInfo = true});
+    this.reload, required this.favorites, required this.setFavorite, required this.openRadio, this.shrinkWrap = false, this.physics, this.nowPlaying = const {}, this.placeholderCount = 10, this.showNotFoundInfo = true, this.foldMembers = false});
 
 
   @override
@@ -72,20 +79,36 @@ class RadioList extends StatelessWidget {
     // Once per list, not once per row: a getter here read as free and was
     // rebuilding the whole index for every aggregated station on screen.
     final byEpgPrefix = NowPlaying.byEpgPrefix(list);
+    final groups = foldMembers ? StationGroups.of(list) : null;
+    final rows = groups?.topLevel ?? list;
 
     return ListView.separated(
       shrinkWrap: shrinkWrap,
       physics: physics,
       itemBuilder: (context, index) {
-        if(index == list.length) {
+        if(index == rows.length) {
           return Padding(
             padding: const EdgeInsets.all(32.0),
             child: RadioNotFoundInfo(),
           );
         }
-        var radio = list[index];
+        var radio = rows[index];
         var isFavorite = favorites.contains(radio.id);
         var onAir = nowPlaying[radio.epgPrefix];
+        if (groups != null && radio.members.isNotEmpty) {
+          return RadioListGroup(
+            // Keeps a group open across the rebuilds that now-playing and
+            // favourite changes cause.
+            key: ValueKey(radio.id),
+            radio: radio,
+            members: groups.membersOf(radio),
+            favorites: favorites,
+            setFavorite: setFavorite,
+            openRadio: openRadio,
+            nowPlaying: onAir,
+            nowPlayingStudio: onAir?.studioOf(radio, byEpgPrefix),
+          );
+        }
         return RadioListItem(
           radio: radio,
           isFavorite: isFavorite,
@@ -96,7 +119,7 @@ class RadioList extends StatelessWidget {
         );
       },
       separatorBuilder: (context, index) => const SizedBox(height: 16,),
-      itemCount: list.length + (showNotFoundInfo ? 1 : 0),
+      itemCount: rows.length + (showNotFoundInfo ? 1 : 0),
       padding: const EdgeInsets.symmetric(vertical: 16),
     );
   }

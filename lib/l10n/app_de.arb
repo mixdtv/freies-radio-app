@@ -75,5 +75,7 @@
     "timeline_next_show": "Als Nächstes",
     "timeline_jump_to_now": "Jetzt",
     "timeline_no_upcoming_show": "Bisher keine weiteren Sendungen angekündigt",
-    "timeline_playing": "LÄUFT"
+    "timeline_playing": "LÄUFT",
+    "radio_list_show_members": "Mitglieder anzeigen",
+    "radio_list_hide_members": "Mitglieder ausblenden"
 }

@@ -65,6 +65,7 @@ class _PageRadioListCityState extends State<PageRadioListCity> {
                       context.read<RadioFavoriteCubit>().toggleFavorite(radio, state);
                     },
                     openRadio: (radio) => _openRadio(context,radio),
+                    foldMembers: true,
                 );
               },),
             )

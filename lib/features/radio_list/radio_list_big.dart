@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:radiozeit/app/widgets/error_load.dart';
 import 'package:radiozeit/app/widgets/shimmer.dart';
 import 'package:radiozeit/data/model/radio.dart';
+import 'package:radiozeit/data/model/station_groups.dart';
 import 'package:radiozeit/features/radio_list/radio_list_item.dart';
 import 'package:radiozeit/features/radio_list/radio_list_item_big.dart';
 import 'package:radiozeit/features/radio_list/widget/radio_not_found_info.dart';
 
-class RadioListBig extends StatelessWidget {
+class RadioListBig extends StatefulWidget {
   final List<AppRadio> list;
   final List<String> favorites;
   final String error;
@@ -15,12 +16,29 @@ class RadioListBig extends StatelessWidget {
   final Function(AppRadio,bool) setFavorite;
   final Function(AppRadio) openRadio;
 
+  /// Show members as cards after their aggregated station, on request,
+  /// instead of as cards of their own — see [RadioList.foldMembers].
+  final bool foldMembers;
+
   const RadioListBig({super.key,
     required this.list,
     this.error = "",
     required this.isLoading,
-    this.reload, required this.favorites, required this.setFavorite, required this.openRadio});
+    this.reload, required this.favorites, required this.setFavorite, required this.openRadio, this.foldMembers = false});
 
+  @override
+  State<RadioListBig> createState() => _RadioListBigState();
+}
+
+class _RadioListBigState extends State<RadioListBig> {
+  /// Ids of the aggregated stations whose members are showing.
+  final Set<String> _expanded = {};
+
+  List<AppRadio> get list => widget.list;
+  List<String> get favorites => widget.favorites;
+  String get error => widget.error;
+  bool get isLoading => widget.isLoading;
+  Future Function()? get reload => widget.reload;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +94,7 @@ class RadioListBig extends StatelessWidget {
                 alignment: WrapAlignment.start,
                 runSpacing: 16,
                 spacing: 16,
-                children: list.map((e) => _rowItem(e)).toList(),
+                children: _cards(context),
               ),
             ),
             Padding(
@@ -89,13 +107,44 @@ class RadioListBig extends StatelessWidget {
     );
   }
 
-  Widget _rowItem(AppRadio radio) {
+  List<Widget> _cards(BuildContext context) {
+    if (!widget.foldMembers) return list.map((e) => _rowItem(e)).toList();
+
+    final groups = StationGroups.of(list);
+    final cards = <Widget>[];
+    for (final radio in groups.topLevel) {
+      if (radio.members.isEmpty) {
+        cards.add(_rowItem(radio));
+        continue;
+      }
+      final expanded = _expanded.contains(radio.id);
+      cards.add(_rowItem(
+        radio,
+        membersExpanded: expanded,
+        toggleMembers: () => setState(() {
+          if (!_expanded.remove(radio.id)) _expanded.add(radio.id);
+        }),
+      ));
+      if (!expanded) continue;
+      for (final entry in groups.membersOf(radio)) {
+        final station = entry.station;
+        cards.add(station == null
+            ? RadioListItemBig.guest(context, entry.member)
+            : _rowItem(station));
+      }
+    }
+    return cards;
+  }
+
+  Widget _rowItem(AppRadio radio, {Function()? toggleMembers, bool membersExpanded = false}) {
     var isFavorite = favorites.contains(radio.id);
     return RadioListItemBig(
       radio: radio,
       isFavorite: isFavorite,
-      toggleFavorite: () => setFavorite(radio,!isFavorite),
-      openRadio: () => openRadio(radio),
+      toggleFavorite: () => widget.setFavorite(radio,!isFavorite),
+      openRadio: () => widget.openRadio(radio),
+      toggleMembers: toggleMembers,
+      membersExpanded: membersExpanded,
     );
   }
 }

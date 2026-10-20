@@ -193,6 +193,7 @@ class _RadioListPageState extends State<RadioListPage> with SingleTickerProvider
                   favorites: favoriteList,
                   setFavorite: _setFavorite,
                   openRadio: _openRadio,
+                  foldMembers: true,
                 );
               }
               return RadioList(
@@ -204,6 +205,7 @@ class _RadioListPageState extends State<RadioListPage> with SingleTickerProvider
                 setFavorite: _setFavorite,
                 openRadio: _openRadio,
                 nowPlaying: cubit.state.nowPlaying,
+                foldMembers: true,
               );
             },)),
           ],

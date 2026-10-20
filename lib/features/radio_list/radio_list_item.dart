@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:radiozeit/data/model/now_playing.dart';
 import 'package:radiozeit/data/model/radio.dart';
 import 'package:radiozeit/features/radio_list/widget/now_playing_line.dart';
+import 'package:radiozeit/l10n/app_localizations.dart';
 import 'package:radiozeit/utils/extensions.dart';
 
 class RadioListItem extends StatelessWidget {
@@ -21,7 +22,13 @@ class RadioListItem extends StatelessWidget {
   /// The member [nowPlaying] belongs to, for its logo and proper name.
   final RadioMember? nowPlayingStudio;
 
-  const RadioListItem({super.key, required this.radio, required this.isFavorite, required this.toggleFavorite, required this.openRadio, this.nowPlaying, this.nowPlayingStudio});
+  /// Opens and closes the member rows below this one. Null leaves the row
+  /// without the toggle — a station with no members, or a list that does not
+  /// fold them.
+  final Function()? toggleMembers;
+  final bool membersExpanded;
+
+  const RadioListItem({super.key, required this.radio, required this.isFavorite, required this.toggleFavorite, required this.openRadio, this.nowPlaying, this.nowPlayingStudio, this.toggleMembers, this.membersExpanded = false});
 
 
 
@@ -88,6 +95,7 @@ class RadioListItem extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 16,),
+            if (toggleMembers != null) _membersToggle(context),
             InkWell(
               onTap: toggleFavorite,
               borderRadius: BorderRadius.circular(20),
@@ -108,6 +116,44 @@ class RadioListItem extends StatelessWidget {
     );
   }
 
+
+  /// The member count with a chevron, so the row says how much it holds
+  /// before it is opened.
+  Widget _membersToggle(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onBackground;
+    final l10n = AppLocalizations.of(context)!;
+    // Its own node: merged into the row, the tap would open the station.
+    return Semantics(
+      container: true,
+      button: true,
+      expanded: membersExpanded,
+      label: membersExpanded
+          ? l10n.radio_list_hide_members
+          : l10n.radio_list_show_members,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: toggleMembers,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "${radio.members.length}",
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              AnimatedRotation(
+                turns: membersExpanded ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(Icons.expand_more, color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   static Widget placeholder() {
     return Row(
