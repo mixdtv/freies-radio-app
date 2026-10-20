@@ -222,7 +222,7 @@
 ## Platform Requirements
 
 ### iOS
-- **Minimum Version:** 12.0
+- **Minimum Version:** 13.0
 - **Key iOS Features:**
   - Background audio playback
   - Media controls on lock screen
@@ -243,8 +243,8 @@
 - **Risk:** IgoTs/just_audio fork may become outdated
 - **Mitigation:** Monitor upstream just_audio for updates, consider maintaining own fork
 
-### 2. iOS 12 Minimum Requirement
-- **Status:** App supports iOS 12.0+
+### 2. iOS 13 Minimum Requirement
+- **Status:** App supports iOS 13.0+ (Apple requires 13.0 for uploads since 2026-09-09; 15.0 expected from spring 2027)
 - **Impact:** Broad device compatibility
 
 ### 3. Location Permissions

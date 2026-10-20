@@ -214,9 +214,9 @@ notes are here so a future cleanup doesn't reintroduce them.
 
 ## Still open
 
-- **`MinimumOSVersion` is 12.0** and Apple wants 13.0 during 2026 and 15.0 from
-  spring 2027. Uploads still succeed, with an ITMS-90068 warning by mail.
-  Raising it means changing `ios/Podfile` (both the `platform` line and the
+- **`MinimumOSVersion` is 13.0**, which Apple requires for uploads since
+  2026-09-09. Apple has announced 15.0 for spring 2027 (ITMS-90068).
+  Raising it again means changing `ios/Podfile` (both the `platform` line and the
   `post_install` override), `ios/Runner.xcodeproj/project.pbxproj` (6
   occurrences) and `ios/Flutter/AppFrameworkInfo.plist` together.
 - **The F-Droid signing key is permanent.** `android/app/key.jks` is pinned by
