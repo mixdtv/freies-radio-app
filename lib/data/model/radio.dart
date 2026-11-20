@@ -28,6 +28,12 @@ class AppRadio {
   /// with a name and, where one exists, a logo.
   List<RadioMember> members;
 
+  /// Keeps this station on its own row when it is also a member of an
+  /// aggregated station in the list, rather than showing it only under that
+  /// parent — for a member with a full programme of its own. False when the
+  /// backend does not send the field, so the default stays folding.
+  bool listSeparately;
+
   AppRadio({
     required this.id,
     required this.stream,
@@ -46,6 +52,7 @@ class AppRadio {
     this.podcasts,
     this.archiveDisabled = false,
     this.members = const [],
+    this.listSeparately = false,
   });
 
   /// Parse a whole station list from the JSON held in the on-device cache.
@@ -94,6 +101,7 @@ class AppRadio {
             .map((e) => RadioMember.fromJson(JsonMap.toMap(e)))
             .where((m) => m.name.isNotEmpty)
             .toList(),
+        listSeparately: json["listSeparately"] == true,
     );
   }
 }

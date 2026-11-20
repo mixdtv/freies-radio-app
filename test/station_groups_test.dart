@@ -7,12 +7,14 @@ import 'package:radiozeit/features/radio_list/radio_list_item.dart';
 import 'package:radiozeit/features/radio_list/widget/radio_list_group.dart';
 import 'package:radiozeit/l10n/app_localizations.dart';
 
-AppRadio station(String prefix, String name, {List<Object> members = const []}) {
+AppRadio station(String prefix, String name,
+    {List<Object> members = const [], bool? listSeparately}) {
   return AppRadio.fromJson({
     'id': prefix,
     'prefix': prefix,
     'provider': name,
     'members': members,
+    if (listSeparately != null) 'listSeparately': listSeparately,
   });
 }
 
@@ -45,6 +47,33 @@ void main() {
     test('keeps members off the top level, in the given order', () {
       final groups = StationGroups.of(liveLike());
       expect(groups.topLevel.map((r) => r.prefix),
+          ['alex', 'frbb-berlin', 'rkb', 'wearebornfree']);
+    });
+
+    test('keeps a member flagged listSeparately at the top level too', () {
+      final list = liveLike();
+      list[list.indexWhere((r) => r.prefix == 'piradio')] =
+          station('piradio', 'Pi Radio', listSeparately: true);
+      final groups = StationGroups.of(list);
+      expect(groups.topLevel.map((r) => r.prefix),
+          ['alex', 'frbb-berlin', 'piradio', 'rkb', 'wearebornfree']);
+      // Still under its parent, playing the same station.
+      final frbb = list.firstWhere((r) => r.prefix == 'frbb-berlin');
+      expect(
+          groups
+              .membersOf(frbb)
+              .firstWhere((e) => e.member.prefix == 'piradio')
+              .station
+              ?.prefix,
+          'piradio');
+    });
+
+    test('folds when listSeparately is false or missing', () {
+      expect(station('piradio', 'Pi Radio').listSeparately, isFalse);
+      final list = liveLike();
+      list[list.indexWhere((r) => r.prefix == 'piradio')] =
+          station('piradio', 'Pi Radio', listSeparately: false);
+      expect(StationGroups.of(list).topLevel.map((r) => r.prefix),
           ['alex', 'frbb-berlin', 'rkb', 'wearebornfree']);
     });
 

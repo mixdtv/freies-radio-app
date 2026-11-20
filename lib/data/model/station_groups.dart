@@ -19,7 +19,8 @@ class MemberEntry {
 /// own. Browsing shows them once, under their parent, rather than a second
 /// time at the top level. A station stays at the top level when no parent of
 /// it is in the list, so a location filter that drops FRBB Berlin does not
-/// make Pi Radio vanish with it.
+/// make Pi Radio vanish with it. A station flagged [AppRadio.listSeparately]
+/// shows in both places: under its parent and on its own row.
 class StationGroups {
   /// The rows to show at the top level, in the order of the given list.
   final List<AppRadio> topLevel;
@@ -39,7 +40,9 @@ class StationGroups {
         }
       }
     }
-    final topLevel = list.where((r) => !folded.contains(r.prefix)).toList();
+    final topLevel = list
+        .where((r) => r.listSeparately || !folded.contains(r.prefix))
+        .toList();
     return StationGroups._(topLevel, byPrefix);
   }
 
