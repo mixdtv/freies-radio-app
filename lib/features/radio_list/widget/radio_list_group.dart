@@ -36,7 +36,8 @@ class RadioListGroup extends StatefulWidget {
 }
 
 class _RadioListGroupState extends State<RadioListGroup> {
-  bool _expanded = false;
+  // Starts as the backend says; the listener's toggles win from then on.
+  late bool _expanded = widget.radio.membersExpanded;
 
   @override
   Widget build(BuildContext context) {

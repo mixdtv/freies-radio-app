@@ -8,13 +8,14 @@ import 'package:radiozeit/features/radio_list/widget/radio_list_group.dart';
 import 'package:radiozeit/l10n/app_localizations.dart';
 
 AppRadio station(String prefix, String name,
-    {List<Object> members = const [], bool? listSeparately}) {
+    {List<Object> members = const [], bool? listSeparately, bool? membersExpanded}) {
   return AppRadio.fromJson({
     'id': prefix,
     'prefix': prefix,
     'provider': name,
     'members': members,
     if (listSeparately != null) 'listSeparately': listSeparately,
+    if (membersExpanded != null) 'membersExpanded': membersExpanded,
   });
 }
 
@@ -124,7 +125,8 @@ void main() {
   });
 
   group('RadioList folding', () {
-    Future<void> pump(WidgetTester tester, {required bool fold}) async {
+    Future<void> pump(WidgetTester tester,
+        {required bool fold, List<AppRadio>? list}) async {
       // Tall enough that the list builds every row, not just the first few.
       tester.view.physicalSize = const Size(400, 3000);
       tester.view.devicePixelRatio = 1;
@@ -135,7 +137,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: RadioList(
-            list: liveLike(),
+            list: list ?? liveLike(),
             isLoading: false,
             favorites: const [],
             setFavorite: (_, __) {},
@@ -161,6 +163,37 @@ void main() {
       expect(find.text('Radio PAX'), findsOneWidget);
       expect(find.bySemanticsLabel('Mitglieder ausblenden'), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('opens a group the backend marks membersExpanded',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final list = liveLike();
+      final frbb = list.indexWhere((r) => r.prefix == 'frbb-berlin');
+      list[frbb] = station('frbb-berlin', 'FRBB Berlin',
+          membersExpanded: true,
+          members: [
+            member('piradio', 'Pi Radio'),
+            member(null, 'Radio PAX'),
+          ]);
+      await pump(tester, fold: true, list: list);
+
+      // FRBB starts open; Radiokombinat, without the flag, stays closed.
+      expect(find.text('Pi Radio'), findsOneWidget);
+      expect(find.text('Radio PAX'), findsOneWidget);
+      expect(find.text('Radio Ginseng'), findsNothing);
+
+      // The listener can still close it.
+      await tester.tap(find.bySemanticsLabel('Mitglieder ausblenden'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pi Radio'), findsNothing);
+      semantics.dispose();
+    });
+
+    test('membersExpanded defaults to closed', () {
+      expect(station('rkb', 'Radiokombinat').membersExpanded, isFalse);
+      expect(station('rkb', 'Radiokombinat', membersExpanded: false)
+          .membersExpanded, isFalse);
     });
 
     testWidgets('opening a member plays its own station', (tester) async {

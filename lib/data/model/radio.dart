@@ -34,6 +34,11 @@ class AppRadio {
   /// backend does not send the field, so the default stays folding.
   bool listSeparately;
 
+  /// Shows this aggregated station's members open when the list first
+  /// appears, instead of behind the toggle. False when the backend does not
+  /// send the field, so groups start closed.
+  bool membersExpanded;
+
   AppRadio({
     required this.id,
     required this.stream,
@@ -53,6 +58,7 @@ class AppRadio {
     this.archiveDisabled = false,
     this.members = const [],
     this.listSeparately = false,
+    this.membersExpanded = false,
   });
 
   /// Parse a whole station list from the JSON held in the on-device cache.
@@ -102,6 +108,7 @@ class AppRadio {
             .where((m) => m.name.isNotEmpty)
             .toList(),
         listSeparately: json["listSeparately"] == true,
+        membersExpanded: json["membersExpanded"] == true,
     );
   }
 }

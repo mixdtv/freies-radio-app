@@ -31,8 +31,11 @@ class RadioListBig extends StatefulWidget {
 }
 
 class _RadioListBigState extends State<RadioListBig> {
-  /// Ids of the aggregated stations whose members are showing.
-  final Set<String> _expanded = {};
+  /// Ids of the aggregated stations the listener has opened or closed against
+  /// their [AppRadio.membersExpanded] default. Kept as a difference rather
+  /// than the open set, so a station that arrives later still starts as the
+  /// backend says.
+  final Set<String> _toggled = {};
 
   List<AppRadio> get list => widget.list;
   List<String> get favorites => widget.favorites;
@@ -117,12 +120,12 @@ class _RadioListBigState extends State<RadioListBig> {
         cards.add(_rowItem(radio));
         continue;
       }
-      final expanded = _expanded.contains(radio.id);
+      final expanded = radio.membersExpanded != _toggled.contains(radio.id);
       cards.add(_rowItem(
         radio,
         membersExpanded: expanded,
         toggleMembers: () => setState(() {
-          if (!_expanded.remove(radio.id)) _expanded.add(radio.id);
+          if (!_toggled.remove(radio.id)) _toggled.add(radio.id);
         }),
       ));
       if (!expanded) continue;
