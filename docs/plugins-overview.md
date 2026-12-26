@@ -16,7 +16,7 @@
 - **Source:** https://github.com/IgoTs/just_audio
 - **Purpose:** Primary audio player for streaming radio stations
 - **Why Custom Fork:** Removes progress boundary checking that interferes with live streaming
-- **iOS Minimum:** 13.0 (via RevenueCat)
+- **iOS Minimum:** 15.0 (required by Xcode 27)
 - **Documentation:** See `docs/custom-just-audio-fork.md`
 
 #### audio_service ^0.18.13
@@ -244,7 +244,7 @@
 - **Mitigation:** Monitor upstream just_audio for updates, consider maintaining own fork
 
 ### 2. iOS 13 Minimum Requirement
-- **Status:** App supports iOS 13.0+ (Apple requires 13.0 for uploads since 2026-09-09; 15.0 expected from spring 2027)
+- **Status:** App supports iOS 15.0+ (minimum accepted by Xcode 27; Apple requires it for uploads from spring 2027)
 - **Impact:** Broad device compatibility
 
 ### 3. Location Permissions
