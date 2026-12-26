@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:audio_service/audio_service.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:radiozeit/utils/app_logger.dart';
 
@@ -20,7 +20,12 @@ class MediaPlayer extends BaseAudioHandler {
   ValueNotifier<double> position = ValueNotifier(0);
   ValueNotifier<double> duration = ValueNotifier(0);
 
-  AudioPlayer _player = AudioPlayer();
+  /// Archive requests carry headers, which just_audio by default adds through an
+  /// HTTP proxy inside the app. Whenever the player's buffer is full, that
+  /// proxy's HTTPS connection spins and uses half a CPU core or more, even while
+  /// paused. So let the native players send the headers themselves. On iOS that
+  /// relies on AVURLAssetHTTPHeaderFieldsKey, which Apple doesn't document.
+  final AudioPlayer _player = AudioPlayer(useProxyForRequestHeaders: false);
   MediaItem? currentMedia;
   Timer? restartTimer;
   bool _isPaused = false;
@@ -76,6 +81,20 @@ class MediaPlayer extends BaseAudioHandler {
   double _segmentOffset = 0;
   /// Duration of each segment in seconds (for archive playback).
   List<double> _segmentDurations = [];
+  /// Segment URLs of the loaded archive, kept so it can be reloaded in place.
+  List<String> _segmentUrls = [];
+
+  /// Archive position (seconds) to return to after a segment failed to load;
+  /// null when not recovering. On an error the Android plugin moves on to the
+  /// next segment by itself, which the listener hears as a one-minute jump, so
+  /// we stop it and reload at this position instead.
+  double? _archiveRecoverySec;
+  int _archiveRetryAttempts = 0;
+  static const int _maxArchiveRetries = 10;
+  static const int _maxArchiveRetryDelaySec = 30;
+  /// Bumped whenever other content is started or playback is stopped, so that
+  /// a recovery still in flight can tell it has been superseded.
+  int _playbackGeneration = 0;
 
   MediaPlayer() {
 
@@ -84,12 +103,18 @@ class MediaPlayer extends BaseAudioHandler {
         .listen(_transformEvent,
         onError: (Object e, StackTrace st) {
           _log.severe('Error on playbackEventStream', e, st);
-          restartPlayer();
+          if (_playbackType == PlaybackType.archive) {
+            _onArchiveError();
+          } else {
+            restartPlayer();
+          }
         });
 
 
     _player.positionStream.listen((value) {
       if (_playbackType == PlaybackType.archive) {
+        // While recovering, the plugin may already report the next segment.
+        if (_archiveRecoverySec != null) return;
         position.value = _segmentOffset + value.inMilliseconds / 1000;
       } else {
         position.value = value.inMilliseconds / 1000;
@@ -174,6 +199,11 @@ class MediaPlayer extends BaseAudioHandler {
     final hasNetwork =
         results.any((r) => r != ConnectivityResult.none);
     if (!hasNetwork) return;
+    if (_archiveRecoverySec != null && (restartTimer?.isActive ?? false)) {
+      restartTimer?.cancel();
+      _reloadArchive();
+      return;
+    }
     if (_playbackType != PlaybackType.live ||
         _isPaused ||
         _userStopped ||
@@ -273,6 +303,8 @@ class MediaPlayer extends BaseAudioHandler {
         ? PlaybackType.podcast
         : PlaybackType.live;
     _restartAttempts = 0;
+    _cancelArchiveRecovery();
+    _segmentUrls = [];
     _isPaused = false;
     currentMedia = item;
     mediaItem.add(item);
@@ -292,6 +324,8 @@ class MediaPlayer extends BaseAudioHandler {
     _playbackType = PlaybackType.archive;
     _archivePlaylistUrl = url;
     _archiveHeaders = headers;
+    _cancelArchiveRecovery();
+    _segmentUrls = [];
     await _player.stop();
     _isPaused = false;
     _userStopped = false;
@@ -329,12 +363,10 @@ class MediaPlayer extends BaseAudioHandler {
       duration.value = _segmentDurations.fold(0.0, (sum, d) => sum + d);
 
       // Build concatenating source from segment URLs with auth headers
-      final audioSources = segments.map((s) =>
-        AudioSource.uri(Uri.parse(s.url), headers: headers)
-      ).toList();
-
-      final playlist = ConcatenatingAudioSource(children: audioSources);
-      await _player.setAudioSource(playlist);
+      final urls = segments.map((s) => s.url).toList();
+      await _player.setAudioSource(_buildArchiveSource(urls, headers));
+      // Set only once loaded: until then errors are handled by the catch below.
+      _segmentUrls = urls;
       _log.info('Playlist loaded, duration=${duration.value}s (${_segmentDurations.length} segments)');
 
       _player.play();
@@ -348,6 +380,143 @@ class MediaPlayer extends BaseAudioHandler {
   }
 
 
+  ConcatenatingAudioSource _buildArchiveSource(
+          List<String> urls, Map<String, String> headers) =>
+      ConcatenatingAudioSource(
+        children: [
+          for (final url in urls)
+            AudioSource.uri(Uri.parse(url), headers: headers),
+        ],
+      );
+
+  void _cancelArchiveRecovery() {
+    _playbackGeneration++;
+    _archiveRecoverySec = null;
+    _archiveRetryAttempts = 0;
+  }
+
+  /// A segment could not be loaded: hold the position and retry there.
+  void _onArchiveError() {
+    if (_disposed || _userStopped || _segmentUrls.isEmpty) return;
+    // A failed load is reported both here and as an exception; handle it once.
+    if (_archiveRecoverySec != null) return;
+    // Playing on past the last failure means that one was overcome.
+    final failedAt = position.value;
+    if ((failedAt - _lastArchiveFailureSec).abs() > 5) _archiveRetryAttempts = 0;
+    _lastArchiveFailureSec = failedAt;
+    _archiveRecoverySec = failedAt;
+    _scheduleArchiveReload();
+  }
+
+  double _lastArchiveFailureSec = 0;
+
+  void _scheduleArchiveReload() {
+    restartTimer?.cancel();
+    // Also discards the plugin's own jump to the next segment.
+    unawaited(_player.stop());
+    // Failed while paused: resume() reloads.
+    if (_isPaused) return;
+
+    if (_archiveRetryAttempts >= _maxArchiveRetries) {
+      _log.warning('Archive still failing, pausing at ${_archiveRecoverySec}s');
+      _isPaused = true;
+      isLoading.value = false;
+      _notificationPause();
+      return;
+    }
+
+    final delaySec =
+        min(pow(2, _archiveRetryAttempts).toInt(), _maxArchiveRetryDelaySec);
+    _archiveRetryAttempts++;
+    _log.info('Reloading archive at ${_archiveRecoverySec}s in ${delaySec}s '
+        '(attempt $_archiveRetryAttempts)');
+    isLoading.value = true;
+    _notificationRecovering();
+    restartTimer = Timer(Duration(seconds: delaySec), _reloadArchive);
+  }
+
+  Future<void> _reloadArchive() async {
+    final target = _archiveRecoverySec;
+    if (target == null || _disposed) return;
+    final generation = _playbackGeneration;
+    final headers = _archiveHeaders ?? {};
+
+    try {
+      var (:index, :offset, :local) = _locateSegment(target);
+      // Failing at the very end of a segment means the next one didn't load.
+      if (_segmentDurations[index] - local < 1) {
+        offset += _segmentDurations[index];
+        index++;
+        local = 0;
+      }
+      // Only skip audio that really is gone, not audio we failed to reach.
+      while (index < _segmentUrls.length &&
+          await _isSegmentMissing(_segmentUrls[index], headers)) {
+        if (generation != _playbackGeneration) return;
+        _log.warning('Archive segment $index is missing, skipping it');
+        offset += _segmentDurations[index];
+        index++;
+        local = 0;
+      }
+      // Paused or sought meanwhile: resume() or the seek reloads.
+      if (generation != _playbackGeneration ||
+          _isPaused ||
+          _archiveRecoverySec != target) return;
+      if (index >= _segmentUrls.length) {
+        _cancelArchiveRecovery();
+        _onPlaybackFinished();
+        return;
+      }
+
+      _segmentOffset = offset;
+      await _player.setAudioSource(
+        _buildArchiveSource(_segmentUrls, headers),
+        initialIndex: index,
+        initialPosition: Duration(milliseconds: (local * 1000).toInt()),
+      );
+      if (generation != _playbackGeneration || _archiveRecoverySec != target) {
+        return;
+      }
+      _archiveRecoverySec = null;
+      position.value = offset + local;
+      isLoading.value = false;
+      if (_isPaused) return;
+      unawaited(_player.play());
+      _notificationPlay();
+    } catch (e, st) {
+      if (generation != _playbackGeneration || _archiveRecoverySec != target) {
+        return;
+      }
+      _log.warning('Reloading archive failed', e, st);
+      _scheduleArchiveReload();
+    }
+  }
+
+  Future<bool> _isSegmentMissing(
+      String url, Map<String, String> headers) async {
+    final response = await http
+        .head(Uri.parse(url), headers: headers)
+        .timeout(const Duration(seconds: 10));
+    return response.statusCode == 404 || response.statusCode == 410;
+  }
+
+  /// The segment containing [targetSec], where it starts, and the position
+  /// inside it. Clamps to the end of the last segment.
+  ({int index, double offset, double local}) _locateSegment(double targetSec) {
+    double offset = 0;
+    final last = _segmentDurations.length - 1;
+    for (int i = 0; i < last; i++) {
+      if (offset + _segmentDurations[i] > targetSec) {
+        return (index: i, offset: offset, local: targetSec - offset);
+      }
+      offset += _segmentDurations[i];
+    }
+    return (
+      index: last,
+      offset: offset,
+      local: min(targetSec - offset, _segmentDurations[last]),
+    );
+  }
 
   @override
   setSpeed(double speed) async {
@@ -359,30 +528,23 @@ class MediaPlayer extends BaseAudioHandler {
   @override
   seek(Duration position) async {
     if (_playbackType == PlaybackType.archive && _segmentDurations.isNotEmpty) {
-      // Convert absolute position to segment index + local offset
-      double targetSec = position.inMilliseconds / 1000;
-      double accumulated = 0;
-      for (int i = 0; i < _segmentDurations.length; i++) {
-        if (accumulated + _segmentDurations[i] > targetSec) {
-          final localOffset = targetSec - accumulated;
-          // Update offset immediately to avoid race between positionStream
-          // and currentIndexStream (positionStream may fire first with the
-          // local position before currentIndexStream updates the offset).
-          _segmentOffset = accumulated;
-          await _player.seek(
-            Duration(milliseconds: (localOffset * 1000).toInt()),
-            index: i,
-          );
-          return;
-        }
-        accumulated += _segmentDurations[i];
+      final targetSec = position.inMilliseconds / 1000;
+      if (_archiveRecoverySec != null) {
+        // Nothing is loaded right now; reload at the new position instead.
+        _archiveRecoverySec = targetSec;
+        this.position.value = targetSec;
+        _archiveRetryAttempts = 0;
+        if (!_isPaused) _scheduleArchiveReload();
+        return;
       }
-      // Past the end — seek to last segment
-      final lastIndex = _segmentDurations.length - 1;
-      _segmentOffset = accumulated - _segmentDurations[lastIndex];
+      final (:index, :offset, :local) = _locateSegment(targetSec);
+      // Update offset immediately to avoid race between positionStream
+      // and currentIndexStream (positionStream may fire first with the
+      // local position before currentIndexStream updates the offset).
+      _segmentOffset = offset;
       await _player.seek(
-        Duration(milliseconds: (_segmentDurations[lastIndex] * 1000).toInt()),
-        index: lastIndex,
+        Duration(milliseconds: (local * 1000).toInt()),
+        index: index,
       );
     } else {
       await _player.seek(position);
@@ -395,17 +557,28 @@ class MediaPlayer extends BaseAudioHandler {
     if(currentMedia == null) return;
     _isPaused = true;
     restartTimer?.cancel();
+    if (_archiveRecoverySec != null) isLoading.value = false;
     await _player.pause();
     _notificationPause();
   }
 
-  /// Resume playback from paused position (for podcasts)
+  /// Resume playback from the paused position.
   resume() async {
     _log.info('resume $currentMedia');
     if(currentMedia == null) return;
     _isPaused = false;
     _userStopped = false;
-    await _player.play();
+    if (_archiveRecoverySec != null) {
+      _archiveRetryAttempts = 0;
+      isLoading.value = true;
+      _notificationRecovering();
+      await _reloadArchive();
+      return;
+    }
+    // Don't await: play() only completes once playback ends or is paused. Until
+    // the playing state is published, Android has no foreground service or wake
+    // lock for us and cuts the app off shortly after it leaves the screen.
+    unawaited(_player.play());
     _notificationPlay();
   }
 
@@ -478,6 +651,7 @@ class MediaPlayer extends BaseAudioHandler {
     _log.info('stop $currentMedia');
     isLoading.value = false;
     _userStopped = true;
+    _cancelArchiveRecovery();
     _notificationStop();
     restartTimer?.cancel();
     await _player.stop();
@@ -547,6 +721,32 @@ class MediaPlayer extends BaseAudioHandler {
     ));
   }
 
+  /// Waiting to reload after an error. Still reported as playing, because
+  /// giving up the foreground service here would suspend the retry, and Android
+  /// doesn't let an app in the background start a new one.
+  _notificationRecovering() {
+    playbackState.add(playbackState.value.copyWith(
+      controls: [
+        MediaControl.pause
+      ],
+      systemActions: const {
+        MediaAction.pause
+      },
+      androidCompactActionIndices: [0],
+      processingState: AudioProcessingState.buffering,
+      playing: true,
+    ));
+  }
+
+  /// A podcast or archive played to its end. Without the stop() the player
+  /// stays "playing" and keeps its decoder, buffers and timers.
+  void _onPlaybackFinished() {
+    _log.info('Playback completed for $_playbackType content');
+    isLoading.value = false;
+    _notificationStop();
+    unawaited(_player.stop());
+  }
+
    _transformEvent(PlaybackEvent event) {
      _log.fine('State update: $event, playing: ${_player.playing}, type: $_playbackType');
 
@@ -554,11 +754,8 @@ class MediaPlayer extends BaseAudioHandler {
        if (_playbackType == PlaybackType.live) {
          // Auto-restart for live streams (reconnect on drop)
          restartPlayer();
-       } else {
-         // Podcasts and archives stop when complete
-         // HLS archives are handled natively by the player
-         _log.info('Playback completed for $_playbackType content');
-         _notificationStop();
+       } else if (_player.playing) {
+         _onPlaybackFinished();
        }
      }
 
@@ -566,7 +763,7 @@ class MediaPlayer extends BaseAudioHandler {
      if(event.processingState == ProcessingState.buffering ||
         event.processingState == ProcessingState.loading) {
        isLoading.value = true;
-     } else if(event.processingState == ProcessingState.ready && _player.playing) {
+     } else if(event.processingState == ProcessingState.ready && _player.playing && _archiveRecoverySec == null) {
        isLoading.value = false;
        // NB: do NOT reset _restartAttempts here — a momentary `ready` on a
        // connect-then-stall stream would zero the backoff every cycle. The
