@@ -88,8 +88,9 @@ class Repository {
     };
 
     if(location != null) {
-      data["lat"] = location.latitude;
-      data["lng"] = location.longitude;
+      final coarse = location.coarse;
+      data["lat"] = coarse.latitude;
+      data["lng"] = coarse.longitude;
     }
 
     if(query != null) {
@@ -116,10 +117,11 @@ class Repository {
   Future<CityResponse> loadCityByCoordinates({
     required Location location,
   }) {
+    final coarse = location.coarse;
     Map<String,dynamic> data = {
       "source":"mobile_app",
-      "lat" : location.latitude,
-      "lng" : location.longitude
+      "lat" : coarse.latitude,
+      "lng" : coarse.longitude
     };
 
     return api.get(

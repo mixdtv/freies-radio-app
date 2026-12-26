@@ -15,7 +15,7 @@ class LocationService {
         desiredAccuracy: LocationAccuracy.low,
         timeLimit: const Duration(seconds: 10),
       );
-      _log.info('getLocation: received position $pos');
+      _log.info('getLocation: received position');
       return Location(
         latitude: pos.latitude,
         longitude: pos.longitude,
@@ -24,7 +24,7 @@ class LocationService {
       _log.warning('getLocation: error $e');
       Position? position = await Geolocator.getLastKnownPosition();
       if(position != null) {
-        _log.info('getLocation: using last known position $position');
+        _log.info('getLocation: using last known position');
         return Location(
           latitude: position.latitude,
           longitude: position.longitude,
